@@ -1,4 +1,5 @@
-use crate::diagnostics::{Diagnostic, Severity, Span};
+use crate::diagnostics::{ApiManifestDiagnostic, NamedSource, SourceSpan};
+use std::sync::Arc;
 
 /// Surface category where drift occurred.
 #[derive(
@@ -100,88 +101,82 @@ impl ApiDriftReport {
     }
 
     /// Returns true if any breaking changes were detected.
+    #[cfg(test)]
     pub(crate) fn has_breaking_changes(&self) -> bool {
         self.removals.iter().any(|i| i.is_breaking)
             || self.modifications.iter().any(|i| i.is_breaking)
     }
 
-    /// Returns the number of breaking changes.
-    pub(crate) fn breaking_count(&self) -> usize {
-        let rem_breaking = self.removals.iter().filter(|i| i.is_breaking).count();
-        let mod_breaking = self.modifications.iter().filter(|i| i.is_breaking).count();
-        rem_breaking + mod_breaking
-    }
-
     /// Returns the total number of drifted items.
+    #[cfg(test)]
     pub(crate) fn total_drift_count(&self) -> usize {
         self.additions.len() + self.removals.len() + self.modifications.len()
     }
 
-    /// Converts drift items into standard [`Diagnostic`] findings.
-    pub(crate) fn to_diagnostics(&self, manifest_file: &str) -> Vec<Diagnostic> {
+    /// Converts drift items into concrete [`ApiManifestDiagnostic`] findings.
+    pub(crate) fn to_diagnostics(
+        &self,
+        manifest_file: &str,
+        manifest_content: &str,
+    ) -> Vec<ApiManifestDiagnostic> {
+        let source: Arc<str> = Arc::from(manifest_content);
+        let manifest = NamedSource::new(manifest_file, source);
         let mut diags = Vec::new();
 
         for item in &self.removals {
-            let severity = if item.is_breaking {
-                Severity::Error
-            } else {
-                Severity::Warning
-            };
-            diags.push(
-                Diagnostic::new(
-                    "api::drift::removal",
-                    severity,
-                    format!(
-                        "Public {} item '{}' was removed: {}",
-                        item.surface, item.name, item.detail
-                    ),
-                )
-                .with_span(Span::new(manifest_file, 1, 1, 1, 1))
-                .with_suggested_fix(
-                    "Update API manifest via 'api-manifest dump' if this removal was intentional",
-                ),
-            );
+            let span = locate_item_span(manifest_content, item);
+            diags.push(ApiManifestDiagnostic::Removal {
+                surface: item.surface.to_string(),
+                name: item.name.clone(),
+                detail: item.detail.clone(),
+                manifest: manifest.clone(),
+                span,
+            });
         }
 
         for item in &self.modifications {
-            let severity = if item.is_breaking {
-                Severity::Error
+            let span = locate_item_span(manifest_content, item);
+            if item.is_breaking {
+                diags.push(ApiManifestDiagnostic::BreakingModification {
+                    surface: item.surface.to_string(),
+                    name: item.name.clone(),
+                    detail: item.detail.clone(),
+                    manifest: manifest.clone(),
+                    span,
+                });
             } else {
-                Severity::Warning
-            };
-            diags.push(
-                Diagnostic::new(
-                    "api::drift::modification",
-                    severity,
-                    format!(
-                        "Public {} item '{}' modified: {}",
-                        item.surface, item.name, item.detail
-                    ),
-                )
-                .with_span(Span::new(manifest_file, 1, 1, 1, 1))
-                .with_suggested_fix(
-                    "Update API manifest via 'api-manifest dump' to reflect signature changes",
-                ),
-            );
+                diags.push(ApiManifestDiagnostic::Modification {
+                    surface: item.surface.to_string(),
+                    name: item.name.clone(),
+                    detail: item.detail.clone(),
+                    manifest: manifest.clone(),
+                    span,
+                });
+            }
         }
 
         for item in &self.additions {
-            diags.push(
-                Diagnostic::new(
-                    "api::drift::addition",
-                    Severity::Warning,
-                    format!(
-                        "New public {} item '{}' added: {}",
-                        item.surface, item.name, item.detail
-                    ),
-                )
-                .with_span(Span::new(manifest_file, 1, 1, 1, 1))
-                .with_suggested_fix(
-                    "Run 'api-manifest dump' to commit newly introduced API items into API.md",
-                ),
-            );
+            diags.push(ApiManifestDiagnostic::Addition {
+                surface: item.surface.to_string(),
+                name: item.name.clone(),
+                detail: item.detail.clone(),
+                manifest: manifest.clone(),
+                span: SourceSpan::new(0.into(), 0),
+            });
         }
 
         diags
     }
+}
+
+fn locate_item_span(content: &str, item: &DriftItem) -> SourceSpan {
+    let candidates = [item.old_signature.as_deref(), Some(item.name.as_str())];
+    for candidate in candidates.into_iter().flatten() {
+        if !candidate.is_empty()
+            && let Some(offset) = content.find(candidate)
+        {
+            return SourceSpan::new(offset.into(), candidate.len());
+        }
+    }
+    SourceSpan::new(0.into(), 0)
 }
