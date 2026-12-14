@@ -1,6 +1,6 @@
 use crate::cli_api::CliApi;
 use crate::commands::{ApiCheckArgs, ApiFailOn, ApiManifestError};
-use crate::diagnostics::DiagnosticReport;
+use crate::diagnostics::ApiManifestDiagnostic;
 use crate::diff_report::{ApiDriftReport, DriftItem, DriftSurface};
 use crate::extractors::{
     CargoPackageConfig, CliExtractor, ConfigExtractor, HttpExtractor, LibraryExtractor,
@@ -107,8 +107,8 @@ impl ApiManifest {
         self
     }
 
-    /// Discovers API manifests under `path`, diffs each against its crate, and returns a [`DiagnosticReport`].
-    pub fn check_path(path: &Path) -> Result<DiagnosticReport, ApiManifestError> {
+    /// Discovers API manifests under `path`, diffs each against its crate, and returns any [`ApiManifestDiagnostic`] findings.
+    pub fn check_path(path: &Path) -> Result<Vec<ApiManifestDiagnostic>, ApiManifestError> {
         ApiCheckArgs::new(PathBuf::from("API.md"), ApiFailOn::Any, true)
             .with_path(Some(path.to_path_buf()))
             .check()
@@ -370,7 +370,7 @@ impl ApiManifest {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::diagnostics::Severity;
+    use crate::diagnostics::{Diagnostic, Severity};
     use crate::library_api::{ItemKind, LibraryApi, LibraryItem};
     use googletest::prelude::*;
 
@@ -464,11 +464,14 @@ mod tests {
         expect_that!(removal.name, eq("old_fn"));
         expect_that!(removal.is_breaking, is_true());
 
-        let diags = report.to_diagnostics("API.md");
+        let diags = report.to_diagnostics("API.md", "");
         expect_that!(diags.len(), eq(1));
         let diag = diags.first().ok_or("diag missing")?;
-        expect_that!(diag.severity, eq(Severity::Error));
-        expect_that!(diag.rule, eq("api::drift::removal"));
+        expect_that!(diag.severity(), some(eq(Severity::Error)));
+        expect_that!(
+            diag.code().map(|c| c.to_string()),
+            some(eq("api::drift::removal"))
+        );
 
         Ok(())
     }
@@ -497,11 +500,14 @@ mod tests {
         expect_that!(addition.name, eq("new_fn"));
         expect_that!(addition.is_breaking, is_false());
 
-        let diags = report.to_diagnostics("API.md");
+        let diags = report.to_diagnostics("API.md", "");
         expect_that!(diags.len(), eq(1));
         let diag = diags.first().ok_or("diag missing")?;
-        expect_that!(diag.severity, eq(Severity::Warning));
-        expect_that!(diag.rule, eq("api::drift::addition"));
+        expect_that!(diag.severity(), some(eq(Severity::Warning)));
+        expect_that!(
+            diag.code().map(|c| c.to_string()),
+            some(eq("api::drift::addition"))
+        );
 
         Ok(())
     }

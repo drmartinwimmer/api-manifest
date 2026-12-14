@@ -1,7 +1,10 @@
-use crate::diagnostics::{DiagnosticReport, OutputFormat};
+use crate::diagnostics::{
+    ApiManifestDiagnostic, Diagnostic, OutputFormat, Severity, render_diagnostics,
+};
 use crate::manifest::{ApiManifest, ManifestError, ManifestFormat};
 use clap::{Args, Subcommand, ValueEnum};
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 /// Drift threshold triggering non-zero exit code.
@@ -182,8 +185,42 @@ impl ApiCheckArgs {
         self
     }
 
-    /// Executes the API manifest drift check and returns the aggregated [`DiagnosticReport`].
-    pub(crate) fn check(self) -> Result<DiagnosticReport, ApiManifestError> {
+    /// Executes the API manifest drift check and returns the collected diagnostics.
+    pub(crate) fn check(self) -> Result<Vec<ApiManifestDiagnostic>, ApiManifestError> {
+        self.collect_diagnostics()
+    }
+
+    /// Executes the API manifest drift check command.
+    pub(crate) fn run(self) -> Result<(), ApiManifestError> {
+        let diagnostics = self.collect_diagnostics()?;
+
+        if !self.quiet && !diagnostics.is_empty() {
+            let output_format = self.format.unwrap_or(OutputFormat::Console);
+            render_diagnostics(&diagnostics, output_format, &mut io::stderr())?;
+        }
+
+        let drift_count = diagnostics.len();
+        let breaking_count = diagnostics
+            .iter()
+            .filter(|diag| diag.severity() == Some(Severity::Error))
+            .count();
+
+        let fail = match self.fail_on {
+            ApiFailOn::Any => drift_count > 0,
+            ApiFailOn::Breaking => breaking_count > 0,
+        };
+
+        if fail {
+            return Err(ApiManifestError::DriftDetected {
+                drift_count,
+                breaking_count,
+            });
+        }
+
+        Ok(())
+    }
+
+    fn collect_diagnostics(&self) -> Result<Vec<ApiManifestDiagnostic>, ApiManifestError> {
         let target_dir = self.path.as_deref().unwrap_or_else(|| Path::new("."));
         if !target_dir.exists() {
             return Err(ApiManifestError::PathNotFound(target_dir.to_path_buf()));
@@ -206,71 +243,13 @@ impl ApiCheckArgs {
             };
 
             if !report.is_clean() {
-                diagnostics
-                    .extend(report.to_diagnostics(&target.manifest_path.display().to_string()));
+                diagnostics.extend(
+                    report.to_diagnostics(&target.manifest_path.display().to_string(), &content),
+                );
             }
         }
 
-        Ok(DiagnosticReport::new(diagnostics))
-    }
-
-    /// Executes the API manifest drift check command.
-    pub(crate) fn run(self) -> Result<(), ApiManifestError> {
-        let target_dir = self.path.as_deref().unwrap_or_else(|| Path::new("."));
-        if !target_dir.exists() {
-            return Err(ApiManifestError::PathNotFound(target_dir.to_path_buf()));
-        }
-
-        let targets = self.resolve_manifest_targets(target_dir)?;
-
-        let mut total_drift = 0;
-        let mut total_breaking = 0;
-        let mut any_drift = false;
-        let mut any_breaking = false;
-
-        for target in targets {
-            let active = ApiManifest::extract_from_crate(&target.crate_dir)?;
-            let content = fs::read_to_string(&target.manifest_path)?;
-            let is_json = target.manifest_path.extension().and_then(|s| s.to_str()) == Some("json")
-                || content.trim_start().starts_with('{');
-
-            let report = if is_json {
-                let baseline = ApiManifest::parse_str(&content)?;
-                active.diff(&baseline)
-            } else {
-                active.diff_markdown(&content)
-            };
-
-            if !self.quiet && !report.is_clean() {
-                let output_format = self.format.unwrap_or(OutputFormat::Console);
-                let diags = report.to_diagnostics(&target.manifest_path.display().to_string());
-                let diag_report = DiagnosticReport::new(diags);
-                diag_report.render(output_format, &mut std::io::stderr())?;
-            }
-
-            if !report.is_clean() {
-                any_drift = true;
-                total_drift += report.total_drift_count();
-            }
-            if report.has_breaking_changes() {
-                any_breaking = true;
-                total_breaking += report.breaking_count();
-            }
-        }
-
-        let fail = match self.fail_on {
-            ApiFailOn::Any => any_drift,
-            ApiFailOn::Breaking => any_breaking,
-        };
-
-        if fail {
-            return Err(ApiManifestError::DriftDetected {
-                drift_count: total_drift,
-                breaking_count: total_breaking,
-            });
-        }
-
-        Ok(())
+        Ok(diagnostics)
     }
 
     fn resolve_manifest_targets(
@@ -694,24 +673,23 @@ mod tests {
             ApiManifestCommand::new(None, true).with_subcommand(ApiSubcommand::Check(check_args));
         assert_that!(check_cmd.run(), ok(anything()));
 
-        let clean_report = ApiManifest::check_path(&temp_dir)?;
-        expect_that!(clean_report.summary.total_errors, eq(0));
-        expect_that!(clean_report.diagnostics, is_empty());
+        let clean_diags = ApiManifest::check_path(&temp_dir)?;
+        expect_that!(clean_diags, is_empty());
 
         fs::write(
             src_dir.join("lib.rs"),
             format!("{lib_rs}\npub fn newly_added() {{}}\n"),
         )?;
 
-        let drift_report = ApiManifest::check_path(&temp_dir)?;
-        expect_that!(drift_report.summary.total_warnings, eq(1));
-        expect_that!(drift_report.diagnostics.len(), eq(1));
-        let diag = drift_report
-            .diagnostics
-            .first()
-            .ok_or("diagnostic missing")?;
-        expect_that!(diag.rule, eq("api::drift::addition"));
-        expect_that!(diag.message, contains_substring("newly_added"));
+        let drift_diags = ApiManifest::check_path(&temp_dir)?;
+        expect_that!(drift_diags.len(), eq(1));
+        let diag = drift_diags.first().ok_or("diagnostic missing")?;
+        expect_that!(diag.severity(), some(eq(Severity::Warning)));
+        expect_that!(
+            diag.code().map(|c| c.to_string()),
+            some(eq("api::drift::addition"))
+        );
+        expect_that!(diag.to_string(), contains_substring("newly_added"));
 
         Ok(())
     }

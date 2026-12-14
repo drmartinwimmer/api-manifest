@@ -8,20 +8,16 @@
 
 - `pub struct ApiManifest { /* no public fields */ }` — _Comprehensive public API manifest representing library, CLI, HTTP, and config surfaces._
 - `pub struct ApiManifestCommand { /* no public fields */ }` — _Command-line arguments for `api-manifest`._
-- `pub struct Diagnostic { pub rule: String, pub severity: Severity, pub message: String, pub span: Option < Span >, pub suggested_fix: Option < String > }` — _A structured diagnostic finding._
-- `pub struct DiagnosticReport { pub diagnostics: Vec < Diagnostic >, pub summary: ReportSummary }` — _Aggregated report of diagnostics._
-- `pub struct ReportSummary { pub total_errors: usize, pub total_warnings: usize, pub total_info: usize, pub total_hints: usize }` — _Summary counts for a diagnostic report._
-- `pub struct Span { pub file: PathBuf, pub start_line: usize, pub start_col: usize, pub end_line: usize, pub end_col: usize }` — _Source code location span._
 
 ### Enums
 
+- `pub enum ApiManifestDiagnostic { Removal { surface: String, name: String, detail: String, manifest: NamedSource < Arc < str > >, span: SourceSpan }, BreakingModification { surface: String, name: String, detail: String, manifest: NamedSource < Arc < str > >, span: SourceSpan }, Modification { surface: String, name: String, detail: String, manifest: NamedSource < Arc < str > >, span: SourceSpan }, Addition { surface: String, name: String, detail: String, manifest: NamedSource < Arc < str > >, span: SourceSpan } }` — _Concrete [`miette::Diagnostic`] enum for API drift findings produced by `api-manifest`._
 - `pub enum ApiManifestError { PathNotFound(PathBuf), ManifestNotFound(PathBuf), Io(std :: io :: Error), Manifest(ManifestError), Json(serde_json :: Error), DriftDetected { drift_count: usize, breaking_count: usize } }` — _Error type for API manifest inspection execution._
 - `pub enum ManifestError { Json(serde_json :: Error), Toml(de :: Error), Syn(syn :: Error), Io(std :: io :: Error), MissingPackageSection }` — _Manifest formatting, parsing, and extraction errors._
-- `pub enum Severity { Hint, Info, Warning, Error }` — _Severity level for a diagnostic finding._
 
 ### Methods
 
-- `pub fn ApiManifest::check_path(path: & Path) -> Result < DiagnosticReport , ApiManifestError >` — _Discovers API manifests under `path`, diffs each against its crate, and returns a [`DiagnosticReport`]._
+- `pub fn ApiManifest::check_path(path: & Path) -> Result < Vec < ApiManifestDiagnostic > , ApiManifestError >` — _Discovers API manifests under `path`, diffs each against its crate, and returns any [`ApiManifestDiagnostic`] findings._
 - `pub fn ApiManifest::extract_from_crate(crate_root: & Path) -> Result < Self , ManifestError >` — _Auto-detects targets and extracts the public API manifest from a crate root._
 - `pub fn ApiManifest::format_markdown(& self) -> String` — _Formats this `ApiManifest` as GitHub Flavored Markdown (`API.md`)._
 - `pub fn ApiManifestCommand::run(self) -> Result < () , ApiManifestError >` — _Runs the API command (defaults to check if no subcommand is given)._
@@ -33,6 +29,13 @@
 ### Derive Macros
 
 - `#[proc_macro_derive(ConfigFile, attributes(config_file, config_section))]` — _Derives the `ConfigFile` trait, requiring a `#[config_file("path/to/file")]` attribute._
+
+### Re-exports
+
+- `pub use diagnostics::Diagnostic;`
+- `pub use diagnostics::NamedSource;`
+- `pub use diagnostics::Severity;`
+- `pub use diagnostics::SourceSpan;`
 
 ## 2. CLI API
 
