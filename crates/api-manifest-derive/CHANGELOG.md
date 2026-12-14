@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/drmartinwimmer/api-manifest/compare/api-manifest-derive-v0.4.0...api-manifest-derive-v0.5.0) (2026-12-14)
+
+
+### Miscellaneous Chores
+
+* **api-manifest-derive:** Synchronize api-manifest-workspace versions
+
 ## [0.4.0](https://github.com/drmartinwimmer/api-manifest/compare/api-manifest-derive-v0.3.0...api-manifest-derive-v0.4.0) (2026-10-19)
 
 

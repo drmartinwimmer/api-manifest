@@ -3,7 +3,7 @@ members = [".", "crates/api-manifest-derive"]
 
 [package]
 name = "api-manifest"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.88.0"
 license = "MIT"
@@ -20,10 +20,16 @@ path = "src/lib.rs"
 [[bin]]
 name = "api-manifest"
 path = "src/main.rs"
+required-features = ["fancy"]
+
+[features]
+default = ["fancy"]
+fancy = ["miette/fancy"]
 
 [dependencies]
-api-manifest-derive = { version = "0.4.0", path = "crates/api-manifest-derive" }
+api-manifest-derive = { version = "0.5.0", path = "crates/api-manifest-derive" }
 clap = { version = "4.5", features = ["derive"] }
+miette = "7.6"
 quote = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
