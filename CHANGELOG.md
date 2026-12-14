@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.5.0](https://github.com/drmartinwimmer/api-manifest/compare/api-manifest-v0.4.0...api-manifest-v0.5.0) (2026-12-14)
+
+
+### ⚠ BREAKING CHANGES
+
+* **diagnostics:** adopt miette::Diagnostic API directly
+
+### Features
+
+* **diagnostics:** adopt miette::Diagnostic API directly ([b2e3eac](https://github.com/drmartinwimmer/api-manifest/commit/b2e3eac38d2da5fcf4051030f209c40b3f98aac8))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * api-manifest-derive bumped from 0.4.0 to 0.5.0
+
 ## [0.4.0](https://github.com/drmartinwimmer/api-manifest/compare/api-manifest-v0.3.0...api-manifest-v0.4.0) (2026-10-19)
 
 
