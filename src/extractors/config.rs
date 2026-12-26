@@ -111,11 +111,10 @@ impl ConfigSectionVisitor {
     }
 
     fn with_visited(&mut self, name: String, f: impl FnOnce(&mut Self)) {
-        if !self.visited.insert(name.clone()) {
-            return;
+        if self.visited.insert(name.clone()) {
+            f(self);
+            self.visited.remove(&name);
         }
-        f(self);
-        self.visited.remove(&name);
     }
 
     fn extract_struct_sections(
